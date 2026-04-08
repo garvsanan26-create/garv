@@ -1,0 +1,5 @@
+{
+  "name": "Saugat Food Hub",
+  "description": "Premium Indian & Chinese takeaway restaurant app with menu, ordering, and location features.",
+  "requestFramePermissions": ["camera"]
+}

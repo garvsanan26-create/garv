@@ -1,0 +1,98 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - uid: string (required) - The user's unique ID
+//   - email: string (optional) - The user's email address
+//   - fcmTokens: list (required) - Array of FCM device tokens
+//   - createdAt: string (required) - ISO 8601 timestamp
+//   - updatedAt: string (required) - ISO 8601 timestamp
+//
+// Collection: users/{userId}/notifications
+// Document ID: {notificationId}
+// Fields:
+//   - title: string (required) - Notification title
+//   - body: string (required) - Notification body
+//   - type: string (required) - Type of notification (order_confirmation, delivery_update, promotion)
+//   - timestamp: string (required) - ISO 8601 timestamp
+//   - read: bool (optional) - Whether the notification has been read
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+             (request.auth.token.email in ["saugatfastfood2025@gmail.com", "Haribasnet2012@gmail.com"] && request.auth.token.email_verified == true);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fcmTokens']) &&
+             data.uid is string &&
+             data.fcmTokens is list &&
+             data.fcmTokens.size() <= 10; // Limit tokens per user
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['title', 'body', 'type', 'timestamp']) &&
+             data.title is string && data.title.size() < 100 &&
+             data.body is string && data.body.size() < 500 &&
+             data.type in ['order_confirmation', 'delivery_update', 'promotion'];
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['total', 'timestamp']) &&
+             data.total is number &&
+             data.timestamp is string;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+      
+      match /notifications/{notificationId} {
+        allow read: if isOwner(userId);
+        allow create: if false; // Only server should create notifications usually, but for demo we might allow it
+        allow update: if isOwner(userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      }
+    }
+
+    match /coupons/{couponId} {
+      allow read: if true; // Coupons are public
+      allow write: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create: if isAuthenticated() && isValidOrder(request.resource.data) && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin();
+    }
+    
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
